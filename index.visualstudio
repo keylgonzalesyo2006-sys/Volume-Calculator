@@ -1,0 +1,106 @@
+Imports System.Collections.Generic
+Imports System.Drawing.Drawing2D
+Public Class Form1
+    Private cmbShape As New ComboBox(), lblParam1 As New Label(), lblParam2 As New Label(), txtParam1 As New TextBox(), txtParam2 As New TextBox(), btnCalculate As New Button(), lblResult As New Label(), pnlShape As New Panel()
+    Private spinTimer As New System.Windows.Forms.Timer()
+    Private angle As Double = 0, p1 As Double = 1, p2 As Double = 1
+    Private shapeIndex As Integer = 0, hasCalculated As Boolean = False
+    Private Class V
+        Public X As Double, Y As Double, Z As Double
+        Public Sub New(a As Double, b As Double, c As Double)
+            X = a : Y = b : Z = c
+        End Sub
+    End Class
+    Private Sub Form1_Load(sender As Object, e As EventArgs) Handles MyBase.Load
+        Me.Text = "Irregular Shape Volume Calculator" : Me.ClientSize = New Size(700, 380) : Me.BackColor = Color.WhiteSmoke
+        cmbShape.SetBounds(20, 20, 280, 24) : cmbShape.DropDownStyle = ComboBoxStyle.DropDownList : cmbShape.Items.AddRange(New String() {"Nautilus Shell", "Twisted Saddle Prism", "Blob Cluster"})
+        lblParam1.SetBounds(20, 60, 120, 20) : txtParam1.SetBounds(150, 58, 150, 22)
+        lblParam2.SetBounds(20, 90, 120, 20) : txtParam2.SetBounds(150, 88, 150, 22)
+        btnCalculate.SetBounds(20, 130, 280, 30) : btnCalculate.Text = "Calculate Volume"
+        lblResult.SetBounds(20, 170, 320, 50) : lblResult.Font = New Font("Arial", 10, FontStyle.Bold)
+        pnlShape.SetBounds(340, 20, 340, 340) : pnlShape.BackColor = Color.Black
+        Me.Controls.AddRange(New Control() {cmbShape, lblParam1, txtParam1, lblParam2, txtParam2, btnCalculate, lblResult, pnlShape}) : cmbShape.SelectedIndex = 0 : UpdateHints()
+        AddHandler cmbShape.SelectedIndexChanged, AddressOf OnShapeChanged
+        AddHandler btnCalculate.Click, AddressOf OnCalculate
+        AddHandler pnlShape.Paint, AddressOf DrawShape
+        spinTimer.Interval = 40
+        AddHandler spinTimer.Tick, Sub(s As Object, ev As EventArgs)
+                                       pnlShape.Invalidate()
+                                   End Sub
+        spinTimer.Start()
+    End Sub
+    Private Sub OnShapeChanged(sender As Object, e As EventArgs)
+        UpdateHints() : pnlShape.Invalidate()
+    End Sub
+    Private Sub UpdateHints()
+        Select Case cmbShape.SelectedIndex
+            Case 0 : lblParam1.Text = "Radius scale" : txtParam1.Text = "1.0" : lblParam2.Text = "Z bound" : txtParam2.Text = "2.5"
+            Case 1 : lblParam1.Text = "Saddle depth" : txtParam1.Text = "0.8" : lblParam2.Text = "Twist factor" : txtParam2.Text = "1.2"
+            Case 2 : lblParam1.Text = "Blob count" : txtParam1.Text = "5" : lblParam2.Text = "Blob size" : txtParam2.Text = "0.9"
+        End Select
+    End Sub
+    Private Sub OnCalculate(sender As Object, e As EventArgs)
+        Dim a As Double, b As Double
+        If Not Double.TryParse(txtParam1.Text.Trim(), a) OrElse Not Double.TryParse(txtParam2.Text.Trim(), b) Then MessageBox.Show("Invalid parameter.", "Error") : Return
+        p1 = Math.Abs(a) : p2 = Math.Abs(b) : shapeIndex = cmbShape.SelectedIndex
+        Dim volume As Double = 0
+        Select Case shapeIndex
+            Case 0 : volume = Math.PI * p1 * p1 * p2
+            Case 1 : volume = 4.0 * p1 * p2
+            Case 2 : volume = CInt(Math.Round(p1)) * (4.0 / 3.0) * Math.PI * p2 * p2 * p2
+        End Select
+        hasCalculated = True : pnlShape.Invalidate() : lblResult.Text = "Estimated volume: " & volume.ToString("G6")
+    End Sub
+    Private Function Rot(p As V) As V
+        Dim cs As Double = Math.Cos(angle), sn As Double = Math.Sin(angle), c2 As Double = Math.Cos(angle * 0.5), s2 As Double = Math.Sin(angle * 0.5)
+        Dim x As Double = p.X * cs - p.Z * sn, z As Double = p.X * sn + p.Z * cs
+        Return New V(x, p.Y * c2 - z * s2, p.Y * s2 + z * c2)
+    End Function
+    Private Sub Quad(faces As List(Of V()), a As V, b As V, c As V, d As V)
+        faces.Add(New V() {Rot(a), Rot(b), Rot(c)}) : faces.Add(New V() {Rot(a), Rot(c), Rot(d)})
+    End Sub
+    Private Sub DrawShape(sender As Object, e As PaintEventArgs)
+        Dim g As Graphics = e.Graphics : g.SmoothingMode = SmoothingMode.AntiAlias
+        If Not hasCalculated Then g.DrawString("Click Calculate to view 3D model", New Font("Arial", 10), Brushes.Gray, 50, 160) : Return
+        angle += 0.04 : Dim faces As New List(Of V()) : Build(faces)
+        faces.Sort(Function(pp As V(), qq As V()) (qq(0).Z + qq(1).Z + qq(2).Z).CompareTo(pp(0).Z + pp(1).Z + pp(2).Z))
+        Dim cw As Double = pnlShape.Width / 2, ch As Double = pnlShape.Height / 2
+        For Each f As V() In faces
+            Dim ux As Double = f(1).X - f(0).X, uy As Double = f(1).Y - f(0).Y, uz As Double = f(1).Z - f(0).Z
+            Dim vx As Double = f(2).X - f(0).X, vy As Double = f(2).Y - f(0).Y, vz As Double = f(2).Z - f(0).Z
+            Dim nx As Double = uy * vz - uz * vy, ny As Double = uz * vx - ux * vz, nz As Double = ux * vy - uy * vx, ln As Double = Math.Sqrt(nx * nx + ny * ny + nz * nz) + 0.0001
+            Dim sh As Double = Math.Max(0.2, -nz / ln), si As Integer = CInt(Math.Min(255, sh * 255))
+            Dim br As New SolidBrush(Color.FromArgb(si \ 3, si \ 2, si)), k As Double = 240 / (((f(0).Z + f(1).Z + f(2).Z) / 3) + 6)
+            g.FillPolygon(br, New PointF() {New PointF(CSng(cw + f(0).X * k), CSng(ch + f(0).Y * k)), New PointF(CSng(cw + f(1).X * k), CSng(ch + f(1).Y * k)), New PointF(CSng(cw + f(2).X * k), CSng(ch + f(2).Y * k))}) : br.Dispose()
+        Next
+    End Sub
+    Private Sub Build(faces As List(Of V()))
+        If shapeIndex = 0 Then
+            Dim prev(11) As V
+            For i As Integer = 0 To 40
+                Dim t As Double = i * 0.25, r As Double = 0.12 * Math.Exp(0.16 * t), cx As Double = r * Math.Cos(t), cy As Double = r * Math.Sin(t), cur(11) As V
+                For j As Integer = 0 To 11 : Dim u As Double = j * Math.PI / 6, rr As Double = r * 0.45 : cur(j) = New V(cx + rr * Math.Cos(u) * Math.Cos(t), rr * Math.Sin(u), cy + rr * Math.Cos(u) * Math.Sin(t)) : Next
+                If i > 0 Then For j As Integer = 0 To 11 : Quad(faces, prev(j), prev((j + 1) Mod 12), cur((j + 1) Mod 12), cur(j)) : Next
+                prev = cur
+            Next
+        ElseIf shapeIndex = 1 Then
+            Dim prev(3) As V, cx() As Double = {-0.6, 0.6, 0.6, -0.6}, cy() As Double = {-0.4, -0.4, 0.4, 0.4}
+            For i As Integer = 0 To 20
+                Dim z As Double = -1.0 + i * 0.1, th As Double = z * 1.5, cs As Double = Math.Cos(th), sn As Double = Math.Sin(th), cur(3) As V
+                For j As Integer = 0 To 3 : cur(j) = New V(cx(j) * cs - cy(j) * sn, cy(j) * cs + cx(j) * sn, z) : Next
+                If i > 0 Then For j As Integer = 0 To 3 : Quad(faces, prev(j), prev((j + 1) Mod 4), cur((j + 1) Mod 4), cur(j)) : Next
+                prev = cur
+            Next
+        Else
+            Dim ctrs(,) As Double = {{0, 0, 0}, {0.55, 0.3, 0.1}, {-0.4, 0.45, 0.3}, {0.15, -0.5, -0.2}}
+            For i As Integer = 0 To 3 : Sphere(faces, ctrs(i, 0), ctrs(i, 1), ctrs(i, 2), 0.45) : Next
+        End If : End Sub
+    Private Sub Sphere(faces As List(Of V()), cx As Double, cy As Double, cz As Double, r As Double)
+        Dim n As Integer = 8
+        For i As Integer = 0 To n - 1 : Dim pa As Double = -Math.PI / 2 + i * Math.PI / n, pb As Double = -Math.PI / 2 + (i + 1) * Math.PI / n
+            For j As Integer = 0 To n - 1 : Dim t1 As Double = j * 2 * Math.PI / n, t2 As Double = (j + 1) * 2 * Math.PI / n
+                Quad(faces, New V(cx + r * Math.Cos(pa) * Math.Cos(t1), cy + r * Math.Sin(pa), cz + r * Math.Cos(pa) * Math.Sin(t1)), New V(cx + r * Math.Cos(pb) * Math.Cos(t1), cy + r * Math.Sin(pb), cz + r * Math.Cos(pb) * Math.Sin(t1)), New V(cx + r * Math.Cos(pb) * Math.Cos(t2), cy + r * Math.Sin(pb), cz + r * Math.Cos(pb) * Math.Sin(t2)), New V(cx + r * Math.Cos(pa) * Math.Cos(t2), cy + r * Math.Sin(pa), cz + r * Math.Cos(pa) * Math.Sin(t2)))
+            Next
+        Next
+    End Sub
+End Class
